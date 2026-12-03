@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from embeddings import index_chat, init_chunks_table, search as search_chunks
 
 app = FastAPI()
 
@@ -40,6 +41,9 @@ with get_db() as db:
         "id INTEGER PRIMARY KEY AUTOINCREMENT, "
         "title TEXT, url TEXT UNIQUE, messages TEXT)"
     )
+
+init_chunks_table(get_db())
+
 
 def fingerprint(m):
     return m["role"] + "|" + m["text"].strip()
@@ -76,8 +80,14 @@ def save_chat(chat: Chat):
     db.commit()
     row = db.execute("SELECT id FROM chats WHERE url = ?", (chat.url,)).fetchone()
 
+    # Make the chat searchable. If Ollama is off, the chat is still saved.
+    try:
+        indexing = index_chat(db, row["id"], merged)
+    except Exception as err:
+        indexing = {"error": f"not indexed yet: {err}"}
+
     return {"id": row["id"], "status": "saved", "new_messages": added,
-            "messages_saved": len(merged)}
+            "messages_saved": len(merged), "indexing": indexing}
 
 
 @app.get("/chats")
@@ -102,7 +112,35 @@ def get_chat(chat_id: int):
 def delete_chat(chat_id: int):
     db = get_db()
     cur = db.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
+    db.execute("DELETE FROM chunks WHERE chat_id = ?", (chat_id,))
     db.commit()
     if cur.rowcount == 0:
         raise HTTPException(status_code=404, detail="Chat not found")
     return {"status": "deleted"}
+
+
+@app.get("/search")
+def search_memory(q: str, k: int = 5):
+    """Find the saved chunks closest in meaning to the question q."""
+    if not q.strip():
+        raise HTTPException(status_code=400, detail="Question is empty")
+    try:
+        return search_chunks(get_db(), q, k)
+    except Exception as err:
+        raise HTTPException(
+            status_code=503, detail=f"Embedding service unavailable: {err}"
+        )
+
+
+@app.post("/reindex")
+def reindex():
+    """Index every saved chat (use once for chats saved before Phase 2)."""
+    db = get_db()
+    report = []
+    for r in db.execute("SELECT id, messages FROM chats").fetchall():
+        try:
+            info = index_chat(db, r["id"], json.loads(r["messages"]))
+            report.append({"chat_id": r["id"], **info})
+        except Exception as err:
+            report.append({"chat_id": r["id"], "error": str(err)})
+    return report

@@ -1,17 +1,16 @@
 # LLM Model Usage Helper
 
-Save your AI chats locally so they are never locked inside one provider.
+Save your AI chats locally and search them by meaning.
 
-**v0.1.0 - Capture and store.** A Chrome extension reads the open ChatGPT/Claude chat and sends it to a local FastAPI backend, which stores it in SQLite.
+**v0.2.0 - Semantic search.** Saved chats are split into chunks, turned into embeddings by a local Ollama model (`nomic-embed-text`), and searched by similarity.
 
 ## Run
 ```
+ollama pull nomic-embed-text
 cd backend
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
 uvicorn main:app --reload
 ```
-Load the `extension` folder in Chrome (chrome://extensions, Developer mode, Load unpacked), open a chat, click the extension, and press save.
-
-Your chats stay in `backend/memory.db` on your computer and are never committed.
+Then open http://localhost:8000/docs and try `GET /search?q=...`. Use `POST /reindex` once for chats saved earlier.
