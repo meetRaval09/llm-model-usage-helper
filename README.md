@@ -1,16 +1,17 @@
 # LLM Model Usage Helper
 
-Save your AI chats locally and search them by meaning.
+Save your AI chats locally, search them by meaning, and ask questions answered from them by a local model.
 
-**v0.2.0 - Semantic search.** Saved chats are split into chunks, turned into embeddings by a local Ollama model (`nomic-embed-text`), and searched by similarity.
+**v0.3.0 - Ask your memory.** Retrieval-augmented generation (RAG): the best matching chunks are given to a local model (`llama3.2:3b` via Ollama), which answers only from them.
 
 ## Run
 ```
 ollama pull nomic-embed-text
+ollama pull llama3.2:3b
 cd backend
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
 uvicorn main:app --reload
 ```
-Then open http://localhost:8000/docs and try `GET /search?q=...`. Use `POST /reindex` once for chats saved earlier.
+Open http://localhost:8000/docs and try `POST /ask` with `{"question": "..."}`.

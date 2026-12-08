@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from ask import AskError, ask
 from embeddings import index_chat, init_chunks_table, search as search_chunks
 
 app = FastAPI()
@@ -27,6 +28,11 @@ class Chat(BaseModel):
     title: str
     url: str
     messages: List[Message]
+
+
+class Question(BaseModel):
+    question: str
+    k: int = 4
 
 
 def get_db():
@@ -144,3 +150,14 @@ def reindex():
         except Exception as err:
             report.append({"chat_id": r["id"], "error": str(err)})
     return report
+
+
+@app.post("/ask")
+def ask_memory(body: Question):
+    """Answer a question from your saved memory using a local model."""
+    if not body.question.strip():
+        raise HTTPException(status_code=400, detail="Question is empty")
+    try:
+        return ask(get_db(), body.question, body.k)
+    except AskError as err:
+        raise HTTPException(status_code=503, detail=str(err))
