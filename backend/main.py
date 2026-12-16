@@ -1,12 +1,14 @@
 import json
 import sqlite3
+from pathlib import Path
 from typing import List
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
-from ask import AskError, ask
+from ask import AskError, ask, ask_stream, ollama_status
 from embeddings import index_chat, init_chunks_table, search as search_chunks
 
 app = FastAPI()
@@ -55,9 +57,26 @@ def fingerprint(m):
     return m["role"] + "|" + m["text"].strip()
 
 
+DASHBOARD = Path(__file__).parent / "static" / "index.html"
+
+
+@app.get("/", include_in_schema=False)
+def dashboard():
+    """The web dashboard: open http://localhost:8000 in your browser."""
+    if not DASHBOARD.exists():
+        raise HTTPException(status_code=404, detail="static/index.html is missing")
+    return FileResponse(DASHBOARD)
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/status")
+def status():
+    """What the dashboard shows in its top-right corner."""
+    return {"backend": "ok", **ollama_status()}
 
 
 @app.post("/chats")
@@ -99,7 +118,11 @@ def save_chat(chat: Chat):
 @app.get("/chats")
 def list_chats():
     db = get_db()
-    rows = db.execute("SELECT id, title, url FROM chats").fetchall()
+    rows = db.execute(
+        "SELECT id, title, url, json_array_length(messages) AS message_count, "
+        "(SELECT COUNT(*) FROM chunks WHERE chunks.chat_id = chats.id) AS chunk_count "
+        "FROM chats ORDER BY id DESC"
+    ).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -161,3 +184,25 @@ def ask_memory(body: Question):
         return ask(get_db(), body.question, body.k)
     except AskError as err:
         raise HTTPException(status_code=503, detail=str(err))
+
+
+@app.post("/ask/stream")
+def ask_question_stream(q: Question):
+    """Same as /ask, but sends the answer piece by piece (one JSON object per line)."""
+    question = q.question.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Question is empty")
+    gen = ask_stream(get_db(), question, q.k)
+    try:
+        first = next(gen)  # retrieval errors surface here as a normal 503
+    except AskError as err:
+        raise HTTPException(status_code=503, detail=str(err))
+    except StopIteration:
+        first = {"done": True}
+
+    def lines():
+        yield json.dumps(first) + "\n"
+        for piece in gen:
+            yield json.dumps(piece) + "\n"
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson")

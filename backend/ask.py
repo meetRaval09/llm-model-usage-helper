@@ -13,9 +13,10 @@ import json
 import urllib.error
 import urllib.request
 
-from embeddings import search
+from embeddings import MODEL as EMBED_MODEL, search
 
 CHAT_URL = "http://localhost:11434/api/chat"
+TAGS_URL = "http://localhost:11434/api/tags"  # lists downloaded models
 CHAT_MODEL = "llama3.2:3b"  # light model that fits an 8 GB laptop
 CONTEXT_CHARS = 3500  # how much memory text we hand the model (small = faster)
 
@@ -77,6 +78,7 @@ def ask(db, question, k=4, model=CHAT_MODEL):
             "model": model,
             "messages": messages,
             "stream": False,
+            "keep_alive": "30m",  # keep the model in memory so the next question is fast
             "options": {"temperature": 0.2},  # low = stick to the excerpts
         }
     ).encode()
@@ -113,3 +115,97 @@ def ask(db, question, k=4, model=CHAT_MODEL):
             for i, h in enumerate(hits[:used])
         ],
     }
+
+
+def _sources(hits, used):
+    return [
+        {
+            "n": i + 1,
+            "chat_id": h["chat_id"],
+            "chat_title": h["chat_title"],
+            "role": h["role"],
+            "score": h["score"],
+            "preview": h["text"][:160],
+        }
+        for i, h in enumerate(hits[:used])
+    ]
+
+
+def ask_stream(db, question, k=4, model=CHAT_MODEL):
+    """Like ask(), but yields pieces as they are written:
+    {"sources": [...]}  once, then {"token": "..."} many times, then {"done": True}.
+    Raises AskError before the first yield if retrieval fails."""
+    try:
+        hits = search(db, question, k)
+    except Exception as err:
+        raise AskError(
+            "Could not search memory. Is Ollama running, and is "
+            f"nomic-embed-text downloaded? ({err})"
+        )
+    if not hits:
+        yield {"sources": [], "model": model}
+        yield {"token": "Your memory is empty. Save a chat with the extension first."}
+        yield {"done": True}
+        return
+
+    messages, used = build_messages(question, hits)
+    yield {"sources": _sources(hits, used), "model": model}
+
+    body = json.dumps(
+        {
+            "model": model,
+            "messages": messages,
+            "stream": True,
+            "keep_alive": "30m",
+            "options": {"temperature": 0.2},
+        }
+    ).encode()
+    req = urllib.request.Request(
+        CHAT_URL, data=body, headers={"Content-Type": "application/json"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=600) as resp:
+            for line in resp:  # Ollama sends one JSON object per line
+                if not line.strip():
+                    continue
+                piece = json.loads(line)
+                token = piece.get("message", {}).get("content", "")
+                if token:
+                    yield {"token": token}
+                if piece.get("done"):
+                    break
+    except urllib.error.HTTPError as err:
+        detail = err.read().decode(errors="ignore")[:200]
+        yield {"error": f"Ollama said {err.code}: {detail}  -> Run: ollama pull {model}"}
+        return
+    except urllib.error.URLError:
+        yield {"error": "Cannot reach Ollama. Is it running?"}
+        return
+    except TimeoutError:
+        yield {"error": "The model took too long. Try a smaller model."}
+        return
+    yield {"done": True}
+
+
+def ollama_status():
+    """Is Ollama running, and are the two models we need downloaded?"""
+    result = {
+        "ollama": False,
+        "chat_model": CHAT_MODEL,
+        "embed_model": EMBED_MODEL,
+        "chat_model_ready": False,
+        "embed_model_ready": False,
+    }
+    try:
+        with urllib.request.urlopen(TAGS_URL, timeout=2) as resp:
+            names = [m["name"] for m in json.loads(resp.read()).get("models", [])]
+    except Exception:
+        return result
+
+    def has(model):
+        return any(n == model or n.startswith(model + ":") for n in names)
+
+    result["ollama"] = True
+    result["chat_model_ready"] = has(CHAT_MODEL)
+    result["embed_model_ready"] = has(EMBED_MODEL)
+    return result

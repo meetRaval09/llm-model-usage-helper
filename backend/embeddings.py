@@ -42,7 +42,7 @@ def embed(texts):
     """texts: list of strings -> list of embeddings (each a list of 768 numbers)."""
     vectors = []
     for i in range(0, len(texts), BATCH_SIZE):
-        body = json.dumps({"model": MODEL, "input": texts[i : i + BATCH_SIZE]}).encode()
+        body = json.dumps({"model": MODEL, "input": texts[i : i + BATCH_SIZE], "keep_alive": "30m"}).encode()
         req = urllib.request.Request(
             OLLAMA_URL, data=body, headers={"Content-Type": "application/json"}
         )

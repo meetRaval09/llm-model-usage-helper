@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory Layer</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='4' y='4' width='18' height='18' rx='4' fill='%230b6b63'/%3E%3Crect x='10' y='10' width='18' height='18' rx='4' fill='%234fd1c0' fill-opacity='.85'/%3E%3C/svg%3E">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg:#000000; --surface:#0a0a0a; --ink:#e7e7e9; --muted:#8a8c91; --line:#26272a;
+    --head:#000000; --accent:#c9cbd0; --accent-ink:#0b0b0c; --hover:#1a1b1d;
+    --warn:#d4a64a; --bad:#e5645c; --ok:#5fbf85;
+    --sans: -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:var(--ink); font:14px/1.5 var(--sans); }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  [hidden] { display:none !important; }
+  a { color:var(--accent); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  button { font:inherit; color:inherit; }
+
+  .top { background:var(--head); border-bottom:1px solid var(--line); }
+  .top-inner { max-width:900px; margin:0 auto; padding:0 24px; height:48px; display:flex; align-items:center; gap:24px; }
+  .brand { font-weight:600; }
+  nav { display:flex; gap:4px; align-self:stretch; }
+  nav a { display:flex; align-items:center; padding:0 12px; color:var(--muted); border-bottom:2px solid transparent; margin-bottom:-1px; }
+  nav a:hover { color:var(--ink); text-decoration:none; }
+  nav a[aria-current="page"] { color:var(--ink); font-weight:600; border-bottom-color:var(--accent); }
+  .status { margin-left:auto; display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--muted); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); }
+  .status[data-state="ready"] .dot { background:var(--ok); }
+  .status[data-state="warn"] .dot { background:var(--warn); }
+  .status[data-state="bad"] .dot { background:var(--bad); }
+
+  main { max-width:900px; margin:0 auto; padding:28px 24px 80px; }
+  h1 { font-size:20px; font-weight:600; margin:0 0 4px; }
+  .lede { color:var(--muted); margin:0 0 20px; }
+
+  .primary { font-weight:600; background:var(--accent); color:var(--accent-ink); border:1px solid var(--accent); border-radius:6px; padding:5px 14px; font-weight:500; cursor:pointer; }
+  .primary:hover { filter:brightness(.93); }
+  .primary:disabled { opacity:.5; cursor:default; filter:none; }
+  .quiet { background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:4px 12px; cursor:pointer; }
+  .quiet:hover { background:var(--hover); }
+  .quiet:disabled { opacity:.5; cursor:default; }
+  .quiet.danger { color:var(--bad); }
+  .quiet.danger.confirm { background:var(--bad); border-color:var(--bad); color:#fff; }
+  .link { background:none; border:0; padding:0; color:var(--accent); cursor:pointer; }
+  .link:hover { text-decoration:underline; }
+
+  .composer { border:1px solid rgba(255,255,255,.12); border-radius:12px; padding:12px;
+    background:linear-gradient(135deg, rgba(255,255,255,.09), rgba(255,255,255,.03));
+    -webkit-backdrop-filter:blur(18px) saturate(140%); backdrop-filter:blur(18px) saturate(140%);
+    box-shadow:0 8px 32px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.08); }
+  .composer:focus-within { border-color:rgba(255,255,255,.28); }
+  .composer textarea, .composer input { width:100%; caret-color:var(--ink); border:0; outline:0; background:transparent; color:inherit; font:inherit; font-size:14px; }
+  .composer ::placeholder { color:var(--muted); opacity:1; }
+  .composer textarea { resize:none; min-height:56px; max-height:220px; display:block; }
+  .composer-row { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:8px; }
+  .search-form .composer { display:flex; align-items:center; gap:10px; padding:6px 6px 6px 10px; }
+  .hint { font-size:12px; color:var(--muted); }
+
+  .qa { margin-top:28px; padding-top:20px; border-top:1px solid var(--line); }
+  #askResult > .qa:first-child { border-top:0; padding-top:0; }
+  .question { font-weight:700; font-size:15px; margin:0 0 12px; white-space:pre-wrap; }
+  .answer { margin-top:0; }
+  .thinking { margin-top:0 !important; }
+  .section-label { font-size:12px; font-weight:600; color:var(--muted); margin:0 0 6px; }
+  .answer-text { border:1px solid var(--line); border-radius:6px; padding:14px 16px; margin:0; white-space:pre-wrap; background:var(--surface); max-width:75ch; }
+  .answer-meta { color:var(--muted); font-size:12px; margin-top:6px; display:flex; gap:16px; flex-wrap:wrap; }
+  .thinking { display:flex; align-items:center; gap:10px; color:var(--muted); margin-top:24px; }
+  .spinner { width:14px; height:14px; border-radius:50%; border:2px solid var(--line); border-top-color:var(--accent); animation:spin .8s linear infinite; flex:none; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .problem { margin-top:20px; padding:10px 14px; border:1px solid var(--bad); border-radius:6px; }
+  .problem strong { display:block; color:var(--bad); }
+  .problem p { margin:2px 0 0; color:var(--muted); }
+
+  details.sources { margin-top:20px; }
+  details.sources > summary { cursor:pointer; color:var(--muted); font-size:12px; font-weight:600; padding:4px 0; }
+
+  .item { padding:10px 0; border-top:1px solid var(--line); }
+  .item:first-child { border-top:0; }
+  .item-head { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
+  .item-title { font-weight:600; }
+  .item-role { color:var(--muted); font-size:12.5px; }
+  .item-score { margin-left:auto; color:var(--muted); font:12px var(--mono); }
+  .item-text { margin:4px 0 0; white-space:pre-wrap; max-width:80ch; }
+  .item-text.clamped { display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; }
+  .item-actions { margin-top:4px; display:flex; gap:14px; font-size:13px; }
+  .empty { color:var(--muted); padding:24px 0; }
+  .empty strong { color:var(--ink); display:block; }
+
+  .lib-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+  .lib-head .count { color:var(--muted); }
+  .list { border:1px solid var(--line); border-radius:6px; overflow:hidden; background:var(--surface); }
+  .cols, .row { display:grid; grid-template-columns:minmax(0,1fr) 150px 90px 70px; gap:12px; padding:9px 14px; align-items:center; }
+  .cols { background:var(--head); color:var(--muted); font-size:12px; font-weight:600; border-bottom:1px solid var(--line); }
+  .row { border-top:1px solid var(--line); cursor:pointer; }
+  .cols + .row, .list > .row:first-of-type { border-top:0; }
+  .row:hover { background:var(--hover); }
+  .row-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .row-site, .num { color:var(--muted); }
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
+
+  .reader-top { display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; }
+  .reader-links { display:flex; gap:16px; margin:2px 0 20px; color:var(--muted); font-size:13px; }
+  .msg { padding:12px 0; border-top:1px solid var(--line); }
+  .msg-who { font-size:12px; font-weight:600; color:var(--muted); margin-bottom:2px; }
+  .msg-text { white-space:pre-wrap; margin:0; max-width:80ch; }
+
+  .toast { border:1px solid var(--line); position:fixed; left:50%; bottom:24px; transform:translateX(-50%); max-width:min(92vw,520px); background:#26272a; color:var(--ink); padding:8px 14px; border-radius:6px; font-size:13px; }
+
+  @media (max-width:600px) {
+    .top-inner { padding:0 14px; gap:12px; }
+    .brand { display:none; }
+    main { padding:20px 14px 60px; }
+    .cols { display:none; }
+    .row { grid-template-columns:1fr auto; }
+    .row-site { display:none; }
+    .row .num:nth-of-type(2) { display:none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation:none; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <div class="brand">Memory Layer</div>
+    <nav aria-label="Main">
+      <a href="#ask" data-tab="ask">Ask</a>
+      <a href="#search" data-tab="search">Search</a>
+      <a href="#library" data-tab="library">Library</a>
+    </nav>
+    <div class="status" id="status" data-state="idle">
+      <span class="dot" aria-hidden="true"></span><span id="statusText">Checking</span>
+    </div>
+  </div>
+</header>
+
+<main>
+  <noscript>This dashboard needs JavaScript turned on.</noscript>
+
+  <!-- ASK -->
+  <section id="view-ask" hidden aria-labelledby="ask-title">
+    <h1 id="ask-title">Ask</h1>
+    <p class="lede">Answers are generated from your saved chats by a local model.</p>
+    <form id="askForm" class="composer">
+      <label for="askInput" class="sr" style="position:absolute;left:-9999px">Your question</label>
+      <textarea id="askInput" rows="2" placeholder="Ask a question about your saved chats"></textarea>
+      <div class="composer-row">
+        <span class="hint">Enter to submit, Shift+Enter for a new line</span>
+        <button class="primary" id="askBtn" type="submit">Ask</button>
+      </div>
+    </form>
+    <div id="askResult" aria-live="polite"></div>
+  </section>
+
+  <!-- SEARCH -->
+  <section id="view-search" hidden aria-labelledby="search-title">
+    <h1 id="search-title">Search</h1>
+    <p class="lede">Semantic search. Results match on meaning, not exact words.</p>
+    <form id="searchForm" class="search-form">
+      <div class="composer">
+        <label for="searchInput" style="position:absolute;left:-9999px">Search your memory</label>
+        <input id="searchInput" type="search" placeholder="Search your saved chats" autocomplete="off">
+        <button class="primary" id="searchBtn" type="submit">Search</button>
+      </div>
+    </form>
+    <div id="searchResult" aria-live="polite" style="margin-top:24px"></div>
+  </section>
+
+  <!-- LIBRARY -->
+  <section id="view-library" hidden aria-labelledby="library-title">
+    <div id="libraryList">
+      <h1 id="library-title">Library</h1>
+      <p class="lede">Chats saved by the browser extension.</p>
+      <div class="lib-head">
+        <span class="count" id="libCount"></span>
+        <button class="quiet" id="reindexBtn" type="button" title="Rebuild the search index for every saved chat">Re-index</button>
+      </div>
+      <div class="list"><div class="cols"><span>Title</span><span>Source</span><span class="num">Messages</span><span class="num">Chunks</span></div><div id="libRows"></div></div>
+    </div>
+    <div id="libraryReader" hidden></div>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+(function () {
+  "use strict";
+
+  // Served by the backend, so the API is on the same address. If this file is
+  // opened straight from disk, fall back to the usual local address.
+  var API = location.protocol === "file:" ? "http://localhost:8000" : "";
+
+  // ---------- tiny helpers (everything is built with textContent, never innerHTML,
+  // because chat text comes from web pages and must never be run as code) ----------
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        var v = attrs[k];
+        if (v === false || v === null || v === undefined) return;
+        if (k === "class") el.className = v;
+        else if (k === "text") el.textContent = v;
+        else if (k.slice(0, 2) === "on") el.addEventListener(k.slice(2), v);
+        else el.setAttribute(k, v === true ? "" : v);
+      });
+    }
+    for (var i = 2; i < arguments.length; i++) {
+      var kid = arguments[i];
+      if (kid === null || kid === undefined || kid === false) continue;
+      el.append(kid);
+    }
+    return el;
+  }
+  function $(id) { return document.getElementById(id); }
+  function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+
+  function api(path, options) {
+    return fetch(API + path, options).then(
+      function (res) {
+        return res.json().catch(function () { return null; }).then(function (data) {
+          if (!res.ok) {
+            var d = data && data.detail;
+            if (Array.isArray(d)) d = d.map(function (x) { return x.msg; }).join("; ");
+            throw new Error(d || "The request failed (" + res.status + ").");
+          }
+          return data;
+        });
+      },
+      function () {
+        throw new Error("Cannot reach the backend. Start it with: uvicorn main:app --reload");
+      }
+    );
+  }
+
+  var toastTimer;
+  function toast(message) {
+    var t = $("toast");
+    t.textContent = message;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, 4200);
+  }
+
+  function problem(title, detail) {
+    return h("div", { class: "problem", role: "alert" },
+      h("strong", { text: title }), h("p", { text: detail }));
+  }
+
+  function hostOf(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ""); } catch (e) { return ""; }
+  }
+  function safeHref(url) {
+    try { var u = new URL(url); return (u.protocol === "https:" || u.protocol === "http:") ? u.href : null; }
+    catch (e) { return null; }
+  }
+  function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+
+  // ---------- status chip ----------
+  function setStatus(state, text, title) {
+    var s = $("status");
+    s.dataset.state = state;
+    $("statusText").textContent = text;
+    s.title = title || "";
+  }
+  function refreshStatus() {
+    return api("/status").then(function (s) {
+      if (!s.ollama) {
+        setStatus("bad", "Ollama not running", "Start the Ollama app, then reload this page.");
+      } else if (!s.chat_model_ready) {
+        setStatus("warn", "Model not downloaded", "Run in a terminal: ollama pull " + s.chat_model);
+      } else if (!s.embed_model_ready) {
+        setStatus("warn", "Search model not downloaded", "Run in a terminal: ollama pull " + s.embed_model);
+      } else {
+        setStatus("ready", "Ollama connected", "Answers by " + s.chat_model + ", search by " + s.embed_model + ".");
+      }
+    }).catch(function () {
+      setStatus("bad", "Backend offline", "Start it with: uvicorn main:app --reload");
+    });
+  }
+
+  // ---------- routing ----------
+  var TABS = ["ask", "search", "library"];
+  function route() {
+    var parts = location.hash.replace(/^#/, "").split("/");
+    var tab = TABS.indexOf(parts[0]) >= 0 ? parts[0] : "ask";
+    TABS.forEach(function (t) { $("view-" + t).hidden = t !== tab; });
+    document.querySelectorAll("nav a").forEach(function (a) {
+      if (a.dataset.tab === tab) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+    if (tab === "library") {
+      var id = parseInt(parts[1], 10);
+      if (id > 0) openChat(id); else showLibrary();
+    }
+  }
+
+  // ---------- ask ----------
+  var askBusy = false;
+  function notInMemory(text) {
+    return /\b(?:do not|don't|cannot|can't)\s+(?:have|find)\b[^.]{0,60}\bmemory\b/i.test(text);
+  }
+
+  function sourceItem(s) {
+    return h("div", { class: "item" },
+      h("div", { class: "item-head" },
+        h("span", { class: "item-title", text: s.chat_title || "Untitled chat" }),
+        h("span", { class: "item-role", text: s.role === "user" ? "You" : "Assistant" }),
+        h("span", { class: "item-score", title: "Similarity score", text: Number(s.score).toFixed(2) })),
+      h("p", { class: "item-text", text: s.preview + (s.preview.length >= 160 ? "..." : "") }),
+      h("div", { class: "item-actions" },
+        h("a", { href: "#library/" + Number(s.chat_id), text: "Open chat" })));
+  }
+
+  function sourcesBlock(sources, text) {
+    if (!sources || !sources.length) return null;
+    var label = notInMemory(text)
+      ? "Closest matches (not used in the answer)"
+      : "Sources (" + sources.length + ")";
+    var det = h("details", { class: "sources" }, h("summary", { text: label }));
+    sources.forEach(function (s) { det.append(sourceItem(s)); });
+    return det;
+  }
+
+  // Reads the answer as the backend writes it: one JSON object per line.
+  function streamAnswer(box, question, started) {
+    return fetch(API + "/ask/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: question, k: 4 })
+    }).then(function (res) {
+      if (!res.ok) {
+        return res.json().catch(function () { return null; }).then(function (d) {
+          throw new Error((d && d.detail) || "The request failed (" + res.status + ").");
+        });
+      }
+      var reader = res.body.getReader(), decoder = new TextDecoder(), buf = "";
+      var text = "", sources = [], model = "";
+      var p = h("p", { class: "answer-text" });
+      var meta = h("div", { class: "answer-meta" });
+      var wrap = h("div", { class: "answer" }, h("p", { class: "section-label", text: "Answer" }), p, meta);
+      var shown = false;
+
+      function handle(line) {
+        if (!line.trim()) return;
+        var o = JSON.parse(line);
+        if (o.error) throw new Error(o.error);
+        if (o.sources) { sources = o.sources; model = o.model || ""; }
+        if (o.token) {
+          text += o.token;
+          if (!shown) { clear(box); box.append(wrap); shown = true; }
+          p.textContent = text;
+        }
+        if (o.done) {
+          if (!shown) { clear(box); box.append(wrap); shown = true; }
+          meta.append(h("span", { text: "Model: " + model }),
+            h("span", { text: "Time: " + ((performance.now() - started) / 1000).toFixed(0) + "s" }));
+          var src = sourcesBlock(sources, text);
+          if (src) wrap.append(src);
+        }
+      }
+      function pump() {
+        return reader.read().then(function (r) {
+          if (r.done) { handle(buf); return; }
+          buf += decoder.decode(r.value, { stream: true });
+          var lines = buf.split("\n");
+          buf = lines.pop();
+          lines.forEach(handle);
+          return pump();
+        });
+      }
+      return pump();
+    }, function () {
+      throw new Error("Cannot reach the backend. Start it with: uvicorn main:app --reload");
+    });
+  }
+
+  function ask(question) {
+    if (askBusy) return;
+    askBusy = true;
+    $("askBtn").disabled = true;
+    // each question gets its own block: the question in bold, the answer below it
+    var box = h("div", {});
+    var entry = h("div", { class: "qa" }, h("p", { class: "question", text: question }), box);
+    $("askResult").prepend(entry);
+    askInput.value = "";
+    autosize();
+    var timer = h("span", { text: "0s" });
+    box.append(h("div", { class: "thinking" },
+      h("span", { class: "spinner", "aria-hidden": "true" }),
+      h("span", { text: "Generating answer. This can take up to a minute. " }),
+      timer));
+    var started = performance.now();
+    var tick = setInterval(function () {
+      timer.textContent = Math.round((performance.now() - started) / 1000) + "s";
+    }, 1000);
+
+    streamAnswer(box, question, started).catch(function (err) {
+      clear(box);
+      box.append(problem("Could not get an answer", err.message));
+    }).then(function () {
+      clearInterval(tick);
+      askBusy = false;
+      $("askBtn").disabled = false;
+      askInput.focus();
+    });
+  }
+
+  var askInput = $("askInput");
+  function autosize() {
+    askInput.style.height = "auto";
+    askInput.style.height = Math.min(askInput.scrollHeight, 220) + "px";
+  }
+  askInput.addEventListener("input", autosize);
+  askInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      $("askForm").requestSubmit();
+    }
+  });
+  $("askForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var q = askInput.value.trim();
+    if (!q) { askInput.focus(); return; }
+    ask(q);
+  });
+
+  // ---------- search ----------
+  function resultItem(r) {
+    var long = r.text.length > 300;
+    var text = h("p", { class: "item-text" + (long ? " clamped" : ""), text: r.text });
+    var actions = h("div", { class: "item-actions" });
+    if (long) {
+      var more = h("button", { class: "link", type: "button", text: "Show more" });
+      more.addEventListener("click", function () {
+        var open = text.classList.toggle("clamped");
+        more.textContent = open ? "Show more" : "Show less";
+      });
+      actions.append(more);
+    }
+    actions.append(h("a", { href: "#library/" + Number(r.chat_id), text: "Open chat" }));
+    return h("div", { class: "item" },
+      h("div", { class: "item-head" },
+        h("span", { class: "item-title", text: r.chat_title || "Untitled chat" }),
+        h("span", { class: "item-role", text: r.role === "user" ? "You" : "Assistant" }),
+        h("span", { class: "item-score", title: "Similarity score", text: Number(r.score).toFixed(2) })),
+      text, actions);
+  }
+
+  $("searchForm").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var q = $("searchInput").value.trim();
+    var box = $("searchResult");
+    if (!q) { $("searchInput").focus(); return; }
+    $("searchBtn").disabled = true;
+    clear(box);
+    api("/search?q=" + encodeURIComponent(q) + "&k=8").then(function (rows) {
+      if (!rows.length) {
+        box.append(h("div", { class: "empty" },
+          h("strong", { text: "No results" }),
+          "Save a chat with the extension, then run Re-index in the Library."));
+        return;
+      }
+      rows.forEach(function (r) { box.append(resultItem(r)); });
+    }).catch(function (err) {
+      box.append(problem("Search failed", err.message));
+    }).then(function () { $("searchBtn").disabled = false; });
+  });
+
+  // ---------- library ----------
+  function showLibrary() {
+    $("libraryReader").hidden = true;
+    $("libraryList").hidden = false;
+    var rows = $("libRows");
+    api("/chats").then(function (chats) {
+      clear(rows);
+      $("libCount").textContent = chats.length ? plural(chats.length, "chat", "chats") : "";
+      $("reindexBtn").hidden = !chats.length;
+      if (!chats.length) {
+        rows.append(h("div", { class: "empty" },
+          h("strong", { text: "No chats yet" }),
+          "Open a ChatGPT or Claude chat in Chrome and save it with the Memory Layer extension."));
+        return;
+      }
+      chats.forEach(function (c) {
+        var b = h("div", { class: "row" },
+          h("a", { class: "row-title", href: "#library/" + Number(c.id), text: c.title || "Untitled chat" }),
+          h("span", { class: "row-site", text: hostOf(c.url) }),
+          h("span", { class: "num", text: String(c.message_count || 0) }),
+          h("span", { class: "num", text: String(c.chunk_count || 0) }));
+        b.addEventListener("click", function () { location.hash = "#library/" + Number(c.id); });
+        rows.append(b);
+      });
+    }).catch(function (err) {
+      clear(rows);
+      rows.append(problem("Could not load your chats", err.message));
+    });
+  }
+
+  $("reindexBtn").addEventListener("click", function () {
+    var btn = $("reindexBtn");
+    btn.disabled = true;
+    btn.textContent = "Re-indexing";
+    api("/reindex", { method: "POST" }).then(function (report) {
+      var failed = report.filter(function (r) { return r.error; });
+      var added = report.reduce(function (n, r) { return n + (r.embedded_now || 0); }, 0);
+      if (failed.length) toast("Re-index failed for " + plural(failed.length, "chat", "chats") + ". " + failed[0].error);
+      else toast("Re-indexed " + plural(report.length, "chat", "chats") + ", " + plural(added, "new chunk", "new chunks") + ".");
+      showLibrary();
+    }).catch(function (err) {
+      toast(err.message);
+    }).then(function () {
+      btn.disabled = false;
+      btn.textContent = "Re-index";
+    });
+  });
+
+  function openChat(id) {
+    var reader = $("libraryReader");
+    $("libraryList").hidden = true;
+    reader.hidden = false;
+    clear(reader);
+    reader.append(h("div", { class: "thinking", style: "margin-top:0" },
+      h("span", { class: "spinner", "aria-hidden": "true" }), h("span", { text: "Opening chat" })));
+    api("/chats/" + id).then(function (chat) {
+      clear(reader);
+      var del = h("button", { class: "quiet danger", type: "button", text: "Delete chat" });
+      var armed = false, armTimer;
+      del.addEventListener("click", function () {
+        if (!armed) {
+          armed = true;
+          del.textContent = "Click again to confirm";
+          del.classList.add("confirm");
+          armTimer = setTimeout(function () {
+            armed = false; del.textContent = "Delete chat"; del.classList.remove("confirm");
+          }, 4000);
+          return;
+        }
+        clearTimeout(armTimer);
+        del.disabled = true;
+        api("/chats/" + id, { method: "DELETE" }).then(function () {
+          toast("Deleted " + (chat.title || "chat") + ".");
+          location.hash = "#library";
+        }).catch(function (err) { toast(err.message); del.disabled = false; });
+      });
+
+      var href = safeHref(chat.url);
+      reader.append(
+        h("div", { class: "reader-top" },
+          h("a", { href: "#library", text: "Back to Library" }),
+          h("div", { class: "reader-actions" }, del)),
+        h("h1", { text: chat.title || "Untitled chat" }),
+        h("div", { class: "reader-links" },
+          h("span", { text: plural(chat.messages.length, "message", "messages") }),
+          href ? h("a", { href: href, target: "_blank", rel: "noopener noreferrer", text: "Open original chat" }) : null));
+      chat.messages.forEach(function (m) {
+        reader.append(h("div", { class: "msg " + (m.role === "user" ? "user" : "assistant") },
+          h("div", { class: "msg-who", text: m.role === "user" ? "You" : "Assistant" }),
+          h("p", { class: "msg-text", text: m.text })));
+      });
+    }).catch(function (err) {
+      clear(reader);
+      reader.append(h("a", { href: "#library", text: "Back to Library" }),
+        problem("Could not open this chat", err.message));
+    });
+  }
+
+  // ---------- start ----------
+  window.addEventListener("hashchange", route);
+  route();
+  refreshStatus();
+  setInterval(refreshStatus, 20000);
+  if (!location.hash || location.hash === "#ask") askInput.focus();
+})();
+</script>
+</body>
+</html>
