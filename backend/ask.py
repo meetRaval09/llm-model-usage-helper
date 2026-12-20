@@ -187,6 +187,90 @@ def ask_stream(db, question, k=4, model=CHAT_MODEL):
     yield {"done": True}
 
 
+BRIEF_CHARS = 7000  # how much of the chat the model reads (small = fast)
+BRIEF_PROMPT = (
+    "You write handoff briefs. Read the conversation and write a brief another AI "
+    "can use to continue the work without seeing the original chat. Use exactly "
+    "these headings:\n"
+    "Goal: one or two sentences on what the person is trying to do.\n"
+    "Key facts and decisions: short bullet points of what was established.\n"
+    "Open questions and next steps: short bullet points of what is still unresolved.\n"
+    "Use only what is in the conversation. Do not invent anything. Be concise."
+)
+BRIEF_INTRO = (
+    "Below is a summary of an earlier conversation I had with another AI. "
+    "Use it as background and continue from where it stops.\n\n"
+)
+
+
+def build_transcript(messages, max_chars=BRIEF_CHARS, per_message=1200):
+    """Turn a chat into plain text. If it is too long, keep the start and the end."""
+    lines = []
+    for m in messages:
+        who = "User" if m.get("role") == "user" else "Assistant"
+        text = (m.get("text") or "").strip()
+        if len(text) > per_message:
+            text = text[:per_message] + " [cut]"
+        if text:
+            lines.append(f"{who}: {text}")
+    if sum(len(x) for x in lines) <= max_chars:
+        return "\n\n".join(lines)
+    head, budget = lines[:2], max_chars - sum(len(x) for x in lines[:2])
+    tail = []
+    for line in reversed(lines[2:]):
+        if budget - len(line) < 0:
+            break
+        tail.append(line)
+        budget -= len(line)
+    tail.reverse()
+    return "\n\n".join(head + ["[middle of the conversation left out]"] + tail)
+
+
+def brief_stream(title, messages, model=CHAT_MODEL):
+    """Yields {"token": "..."} pieces, then {"done": True} (or {"error": "..."})."""
+    transcript = build_transcript(messages)
+    if not transcript:
+        yield {"error": "This chat has no messages to summarize."}
+        return
+    body = json.dumps(
+        {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": BRIEF_PROMPT},
+                {"role": "user", "content": f"Chat title: {title}\n\nConversation:\n\n{transcript}\n\nWrite the handoff brief."},
+            ],
+            "stream": True,
+            "keep_alive": "30m",
+            "options": {"temperature": 0.2, "num_ctx": 4096},
+        }
+    ).encode()
+    req = urllib.request.Request(
+        CHAT_URL, data=body, headers={"Content-Type": "application/json"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=600) as resp:
+            for line in resp:
+                if not line.strip():
+                    continue
+                piece = json.loads(line)
+                token = piece.get("message", {}).get("content", "")
+                if token:
+                    yield {"token": token}
+                if piece.get("done"):
+                    break
+    except urllib.error.HTTPError as err:
+        detail = err.read().decode(errors="ignore")[:200]
+        yield {"error": f"Ollama said {err.code}: {detail}  -> Run: ollama pull {model}"}
+        return
+    except urllib.error.URLError:
+        yield {"error": "Cannot reach Ollama. Is it running?"}
+        return
+    except TimeoutError:
+        yield {"error": "The model took too long. Try a smaller model."}
+        return
+    yield {"done": True, "intro": BRIEF_INTRO}
+
+
 def ollama_status():
     """Is Ollama running, and are the two models we need downloaded?"""
     result = {

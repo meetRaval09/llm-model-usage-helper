@@ -1,8 +1,8 @@
 # LLM Model Usage Helper
 
-Save your AI chats locally, search them by meaning, and ask questions answered from them by a local model.
+Save your AI chats locally, search them by meaning, and keep working with a local model when a provider's usage limit runs out.
 
-**v0.4.0 - Dashboard.** A web dashboard at http://localhost:8000 with Ask (streamed answers), Search and Library (read and delete saved chats, re-index).
+**v0.5.0 - Handoff brief.** Open a saved chat in the Library and select Create brief. A local model writes a short summary (goal, key facts and decisions, open questions) that you paste into any AI chat to continue where you stopped.
 
 ## Run
 ```

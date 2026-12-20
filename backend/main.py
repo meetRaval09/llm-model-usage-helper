@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
-from ask import AskError, ask, ask_stream, ollama_status
+from ask import AskError, ask, ask_stream, brief_stream, ollama_status
 from embeddings import index_chat, init_chunks_table, search as search_chunks
 
 app = FastAPI()
@@ -202,6 +202,23 @@ def ask_question_stream(q: Question):
 
     def lines():
         yield json.dumps(first) + "\n"
+        for piece in gen:
+            yield json.dumps(piece) + "\n"
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+
+@app.post("/chats/{chat_id}/brief")
+def chat_brief(chat_id: int):
+    """Write a handoff brief for one chat (streamed, one JSON object per line)."""
+    row = get_db().execute(
+        "SELECT title, messages FROM chats WHERE id = ?", (chat_id,)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    gen = brief_stream(row["title"], json.loads(row["messages"]))
+
+    def lines():
         for piece in gen:
             yield json.dumps(piece) + "\n"
 

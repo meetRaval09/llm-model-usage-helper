@@ -110,6 +110,10 @@
   .msg-who { font-size:12px; font-weight:600; color:var(--muted); margin-bottom:2px; }
   .msg-text { white-space:pre-wrap; margin:0; max-width:80ch; }
 
+  .brief { margin:0 0 24px; }
+  .brief-box { border:1px solid var(--line); border-radius:6px; background:var(--surface); padding:12px 14px; white-space:pre-wrap; max-width:80ch; max-height:340px; overflow:auto; }
+  .brief-bar { display:flex; align-items:center; gap:10px; margin-top:8px; }
+  .reader-actions { display:flex; gap:8px; }
   .toast { border:1px solid var(--line); position:fixed; left:50%; bottom:24px; transform:translateX(-50%); max-width:min(92vw,520px); background:#26272a; color:var(--ink); padding:8px 14px; border-radius:6px; font-size:13px; }
 
   @media (max-width:600px) {
@@ -520,6 +524,58 @@
     });
   });
 
+  function makeBrief(id, btn, box) {
+    btn.disabled = true;
+    btn.textContent = "Writing brief";
+    box.hidden = false;
+    clear(box);
+    var text = "", intro = "";
+    var out = h("div", { class: "brief-box" });
+    var status = h("span", { class: "hint", text: "Generating. This can take up to a minute." });
+    var copy = h("button", { class: "primary", type: "button", text: "Copy brief", hidden: true });
+    box.append(h("p", { class: "section-label", text: "Handoff brief" }), out, h("div", { class: "brief-bar" }, copy, status));
+    copy.addEventListener("click", function () {
+      var full = intro + text;
+      var done = function () { toast("Brief copied. Paste it into any AI chat."); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(full).then(done, function () { toast("Copy failed. Select the text and copy it."); });
+      else toast("Copy is not available here. Select the text and copy it.");
+    });
+    fetch(API + "/chats/" + id + "/brief", { method: "POST" }).then(function (res) {
+      if (!res.ok) {
+        return res.json().catch(function () { return null; }).then(function (d) {
+          throw new Error((d && d.detail) || "The request failed (" + res.status + ").");
+        });
+      }
+      var reader = res.body.getReader(), decoder = new TextDecoder(), buf = "";
+      function handle(line) {
+        if (!line.trim()) return;
+        var o = JSON.parse(line);
+        if (o.error) throw new Error(o.error);
+        if (o.token) { text += o.token; out.textContent = text; }
+        if (o.done) { intro = o.intro || ""; copy.hidden = false; status.textContent = "Copy this and paste it as your first message in any AI chat."; }
+      }
+      function pump() {
+        return reader.read().then(function (r) {
+          if (r.done) { handle(buf); return; }
+          buf += decoder.decode(r.value, { stream: true });
+          var lines = buf.split("\n");
+          buf = lines.pop();
+          lines.forEach(handle);
+          return pump();
+        });
+      }
+      return pump();
+    }, function () {
+      throw new Error("Cannot reach the backend. Start it with: uvicorn main:app --reload");
+    }).catch(function (err) {
+      clear(box);
+      box.append(problem("Could not create the brief", err.message));
+    }).then(function () {
+      btn.disabled = false;
+      btn.textContent = "Create brief";
+    });
+  }
+
   function openChat(id) {
     var reader = $("libraryReader");
     $("libraryList").hidden = true;
@@ -549,15 +605,20 @@
         }).catch(function (err) { toast(err.message); del.disabled = false; });
       });
 
+      var briefBtn = h("button", { class: "quiet", type: "button", text: "Create brief", title: "Summarize this chat so another AI can continue it" });
+      var briefBox = h("div", { class: "brief", hidden: true });
+      briefBtn.addEventListener("click", function () { makeBrief(id, briefBtn, briefBox); });
+
       var href = safeHref(chat.url);
       reader.append(
         h("div", { class: "reader-top" },
           h("a", { href: "#library", text: "Back to Library" }),
-          h("div", { class: "reader-actions" }, del)),
+          h("div", { class: "reader-actions" }, briefBtn, del)),
         h("h1", { text: chat.title || "Untitled chat" }),
         h("div", { class: "reader-links" },
           h("span", { text: plural(chat.messages.length, "message", "messages") }),
           href ? h("a", { href: href, target: "_blank", rel: "noopener noreferrer", text: "Open original chat" }) : null));
+      reader.append(briefBox);
       chat.messages.forEach(function (m) {
         reader.append(h("div", { class: "msg " + (m.role === "user" ? "user" : "assistant") },
           h("div", { class: "msg-who", text: m.role === "user" ? "You" : "Assistant" }),
