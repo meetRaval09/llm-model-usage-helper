@@ -20,6 +20,14 @@ saveBtn.addEventListener("click", async () => {
     const out = await res.json();
     statusEl.textContent = "Saved " + out.messages_saved + " messages.";
   } catch (err) {
-    statusEl.textContent = "Failed: " + err.message + ". Refresh the chat page and try again.";
+    if (err instanceof TypeError) {
+      // fetch() fails with a TypeError when nothing is listening on the backend address
+      statusEl.textContent = "Cannot reach the backend. Start it with: uvicorn main:app --reload";
+    } else if (/Receiving end does not exist/.test(err.message)) {
+      // the content script is missing: the chat tab was open before the extension loaded
+      statusEl.textContent = "Refresh the chat page, then try again.";
+    } else {
+      statusEl.textContent = "Failed: " + err.message;
+    }
   }
 });
