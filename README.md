@@ -4,7 +4,9 @@ Your AI chats, saved on your own computer, searchable by meaning, and usable wit
 
 A Chrome extension saves your ChatGPT and Claude conversations. A small local backend stores them, searches them by meaning, and answers questions from them using a model that runs on your machine. When a paid plan hits its limit, you can keep working: ask your memory, or create a short brief and paste it into any other AI to continue where you stopped.
 
-![Ask page](docs/ask.png)
+![Demo](docs/demo.gif)
+
+[Watch the demo video (mp4)](docs/demo.mp4). The demo uses sample chats and a scripted stand-in for the local model.
 
 ## Why this exists
 
@@ -17,8 +19,6 @@ AI chats are locked inside each provider. When you hit a usage limit, switch too
 - **Ask your memory:** retrieval-augmented generation (RAG). The best matching chunks are given to a local model, which answers only from them and says so when the answer is not in memory.
 - **Handoff brief:** one click turns a long chat into a short summary (goal, key facts and decisions, open questions) to paste into any AI.
 - **Dashboard:** Ask, Search and Library views at `http://localhost:8000`, with streamed answers.
-
-![Library page](docs/library.png)
 
 ## How it works
 
